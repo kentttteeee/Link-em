@@ -18,7 +18,7 @@
 | M0 — Foundation | Completed | App runs locally and renders one test row from Supabase |
 | M1 — Schema and search | Completed (verify column names and function signature before relying on them) | Confirmed schema and search function return sensible test results |
 | M2 — Seed data | Completed | Sample records imported and useful searches return results |
-| M3 — Search UI | In progress (teammate) | Combined filters work; loading and empty states work; mobile layout checked |
+| M3 — Search UI | Completed | Combined filters work; loading and empty states work; mobile layout checked |
 | M4 — Profile details | Completed (PR #7 merged into main) | Profile view, direct link, social links, and ID/EN copy buttons work |
 | M5 — Fixture crawler | Not started | Fixture extraction, database write, URL rejection, tests, and offline flow work |
 | M6 — Demo hardening | Not started | Full demo rehearsed twice; fixture fallback and reset verified |

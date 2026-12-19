@@ -6,6 +6,15 @@ import { getProfile, profiles } from "@/lib/profiles";
 
 type Lang = "id" | "en";
 
+const FILTER_KEYS = ["q", "city", "univ", "major", "year"] as const;
+type FilterKey = (typeof FILTER_KEYS)[number];
+
+function uniqSorted(values: string[]): string[] {
+  return Array.from(new Set(values.filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b)
+  );
+}
+
 export default function PeopleClient() {
   const router = useRouter();
   const pathname = usePathname();
@@ -16,6 +25,77 @@ export default function PeopleClient() {
 
   const [lang, setLang] = useState<Lang>("id");
   const [copied, setCopied] = useState(false);
+
+  // ---- M3: filter state, initialized from URL ----
+  const [q, setQ] = useState(searchParams.get("q") ?? "");
+  const [city, setCity] = useState(searchParams.get("city") ?? "");
+  const [univ, setUniv] = useState(searchParams.get("univ") ?? "");
+  const [major, setMajor] = useState(searchParams.get("major") ?? "");
+  const [year, setYear] = useState(searchParams.get("year") ?? "");
+
+  // Keep filter inputs in sync when URL changes (back/forward, shared links)
+  useEffect(() => {
+    setQ(searchParams.get("q") ?? "");
+    setCity(searchParams.get("city") ?? "");
+    setUniv(searchParams.get("univ") ?? "");
+    setMajor(searchParams.get("major") ?? "");
+    setYear(searchParams.get("year") ?? "");
+  }, [searchParams]);
+
+  const setFilter = useCallback(
+    (key: FilterKey, value: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (value) params.set(key, value);
+      else params.delete(key);
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  // ---- M3: dynamic filter options from the data ----
+  const cityOptions = useMemo(() => uniqSorted(profiles.map((p) => p.city)), []);
+  const univOptions = useMemo(
+    () => uniqSorted(profiles.map((p) => p.university)),
+    []
+  );
+  const majorOptions = useMemo(() => uniqSorted(profiles.map((p) => p.major)), []);
+  const yearOptions = useMemo(() => uniqSorted(profiles.map((p) => p.year)), []);
+
+  // ---- M3: combined filtering (search + selects, AND logic) ----
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return profiles.filter((p) => {
+      if (city && p.city !== city) return false;
+      if (univ && p.university !== univ) return false;
+      if (major && p.major !== major) return false;
+      if (year && p.year !== year) return false;
+      if (needle) {
+        const haystack = [
+          p.name,
+          p.university,
+          p.major,
+          p.city,
+          p.background,
+          ...p.topics,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [q, city, univ, major, year]);
+
+  const hasActiveFilters =
+    Boolean(q) || Boolean(city) || Boolean(univ) || Boolean(major) || Boolean(year);
+
+  const resetFilters = useCallback(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    FILTER_KEYS.forEach((k) => params.delete(k));
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
 
   useEffect(() => {
     setCopied(false);
@@ -67,50 +147,132 @@ export default function PeopleClient() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const selectClass =
+    "rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none";
+
   return (
     <>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold">Orang</h1>
+        <h1 className="text-2xl font-bold">People</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Klik kartu untuk melihat profil lengkap dan ide pembuka percakapan.
+          Click a card to view the full profile and conversation starters.
         </p>
         <p className="mt-2 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-800">
-          Sample data — belum tersambung ke Supabase
+          Sample data
         </p>
       </header>
 
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {profiles.map((p) => (
-          <li key={p.id}>
+      {/* ---- M3: search + filter bar ---- */}
+      <section className="mb-6 space-y-3">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setFilter("q", e.target.value)}
+          placeholder="Search for names, universities, majors, topics…"
+          className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-sm focus:border-neutral-400 focus:outline-none"
+          aria-label="Search people"
+        />
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={city}
+            onChange={(e) => setFilter("city", e.target.value)}
+            className={selectClass}
+            aria-label="Filter city"
+          >
+            <option value="">All cities</option>
+            {cityOptions.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <select
+            value={univ}
+            onChange={(e) => setFilter("univ", e.target.value)}
+            className={selectClass}
+            aria-label="Filter university"
+          >
+            <option value="">All universities</option>
+            {univOptions.map((u) => (
+              <option key={u} value={u}>{u}</option>
+            ))}
+          </select>
+          <select
+            value={major}
+            onChange={(e) => setFilter("major", e.target.value)}
+            className={selectClass}
+            aria-label="Filter major"
+          >
+            <option value="">All majors</option>
+            {majorOptions.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          <select
+            value={year}
+            onChange={(e) => setFilter("year", e.target.value)}
+            className={selectClass}
+            aria-label="Filter level"
+          >
+            <option value="">All levels</option>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => openProfile(p.id)}
-              className="h-full w-full rounded-xl border border-neutral-200 bg-white p-4 text-left transition hover:border-neutral-400 hover:shadow-sm"
+              onClick={resetFilters}
+              className="rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-600 hover:bg-neutral-50"
             >
-              <div className="flex items-start gap-3">
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-neutral-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={p.photo}
-                    alt={p.name}
-                    className="h-full w-full object-cover"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = "none";
-                    }}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{p.name}</p>
-                  <p className="truncate text-sm text-neutral-600">{p.university}</p>
-                  <p className="truncate text-xs text-neutral-500">
-                    {p.city} · {p.year}
-                  </p>
-                </div>
-              </div>
+              Reset
             </button>
-          </li>
-        ))}
-      </ul>
+          )}
+        </div>
+        <p className="text-xs text-neutral-500">
+          {filtered.length} of {profiles.length} people
+        </p>
+      </section>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-neutral-300 p-10 text-center">
+          <p className="font-medium text-neutral-700">No Result</p>
+          <p className="mt-1 text-sm text-neutral-500">
+            Try changing the keywords or resetting the filters.
+          </p>
+        </div>
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onClick={() => openProfile(p.id)}
+                className="h-full w-full rounded-xl border border-neutral-200 bg-white p-4 text-left transition hover:border-neutral-400 hover:shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-neutral-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.photo}
+                      alt={p.name}
+                      className="h-full w-full object-cover"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{p.name}</p>
+                    <p className="truncate text-sm text-neutral-600">{p.university}</p>
+                    <p className="truncate text-xs text-neutral-500">
+                      {p.city} · {p.year}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {active && (
         <div
@@ -137,14 +299,16 @@ export default function PeopleClient() {
               <button
                 type="button"
                 onClick={closeModal}
-                aria-label="Tutup"
+                aria-label="Close"
                 className="rounded-full p-1 text-neutral-500 hover:bg-neutral-100"
               >
                 ✕
               </button>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-neutral-700">{active.background}</p>
+            <p className="mt-4 text-sm leading-relaxed text-neutral-700">
+              {active.background}
+            </p>
 
             {active.topics.length > 0 && (
               <ul className="mt-3 flex flex-wrap gap-2">
@@ -193,19 +357,19 @@ export default function PeopleClient() {
                 onClick={copyIcebreaker}
                 className="mt-3 rounded-lg bg-neutral-900 px-3 py-2 text-xs font-medium text-white hover:bg-neutral-700"
               >
-                {copied ? "✓ Tersalin!" : "Salin icebreaker"}
+                {copied ? "Copied ✓" : "Copy icebreaker"}
               </button>
             </section>
 
             {active.socials.length > 0 ? (
               <section className="mt-5">
-                <h3 className="text-sm font-semibold">Tautan sosial</h3>
+                <h3 className="text-sm font-semibold">Social Links</h3>
                 <ul className="mt-2 space-y-1.5">
                   {active.socials.map((s) => (
                     <li key={s.url}>
                       <a
                         href={s.url}
-                        target={s.platform === "email" ? undefined : "_blank"}
+                        target="_blank"
                         rel="noopener noreferrer"
                         className="text-sm text-blue-600 underline-offset-2 hover:underline"
                       >
@@ -216,7 +380,9 @@ export default function PeopleClient() {
                 </ul>
               </section>
             ) : (
-              <p className="mt-5 text-sm text-neutral-500">Belum ada tautan sosial publik.</p>
+              <p className="mt-5 text-sm text-neutral-500">
+                No public social links yet.
+              </p>
             )}
           </div>
         </div>
