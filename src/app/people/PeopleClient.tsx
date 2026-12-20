@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getProfile, profiles } from "@/lib/profiles";
 
@@ -28,19 +28,11 @@ export default function PeopleClient() {
 
   // ---- M3: filter state, initialized from URL ----
   const [q, setQ] = useState(searchParams.get("q") ?? "");
+  const lastPushedQ = useRef(searchParams.get("q") ?? "");
   const [city, setCity] = useState(searchParams.get("city") ?? "");
   const [univ, setUniv] = useState(searchParams.get("univ") ?? "");
   const [major, setMajor] = useState(searchParams.get("major") ?? "");
   const [year, setYear] = useState(searchParams.get("year") ?? "");
-
-  // Keep filter inputs in sync when URL changes (back/forward, shared links)
-  useEffect(() => {
-    setQ(searchParams.get("q") ?? "");
-    setCity(searchParams.get("city") ?? "");
-    setUniv(searchParams.get("univ") ?? "");
-    setMajor(searchParams.get("major") ?? "");
-    setYear(searchParams.get("year") ?? "");
-  }, [searchParams]);
 
   const setFilter = useCallback(
     (key: FilterKey, value: string) => {
@@ -52,6 +44,29 @@ export default function PeopleClient() {
     },
     [pathname, router, searchParams]
   );
+
+  // FIXED: debounce — push q to the URL only 300ms after typing stops,
+  // instead of firing router.replace on every keystroke (caused typing lag)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (q !== lastPushedQ.current) {
+        lastPushedQ.current = q;
+        setFilter("q", q);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [q, setFilter]);
+
+  // Keep filter inputs in sync when URL changes (back/forward, shared links)
+  // FIXED: guard q so the debounce push doesn't reset the input mid-typing
+  useEffect(() => {
+    const urlQ = searchParams.get("q") ?? "";
+    if (urlQ !== lastPushedQ.current) setQ(urlQ);
+    setCity(searchParams.get("city") ?? "");
+    setUniv(searchParams.get("univ") ?? "");
+    setMajor(searchParams.get("major") ?? "");
+    setYear(searchParams.get("year") ?? "");
+  }, [searchParams]);
 
   // ---- M3: dynamic filter options from the data ----
   const cityOptions = useMemo(() => uniqSorted(profiles.map((p) => p.city)), []);
@@ -93,6 +108,7 @@ export default function PeopleClient() {
   const resetFilters = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString());
     FILTER_KEYS.forEach((k) => params.delete(k));
+    lastPushedQ.current = ""; // FIXED: keep the ref in sync on reset
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }, [pathname, router, searchParams]);
@@ -167,7 +183,7 @@ export default function PeopleClient() {
         <input
           type="search"
           value={q}
-          onChange={(e) => setFilter("q", e.target.value)}
+          onChange={(e) => setQ(e.target.value)}
           placeholder="Search for names, universities, majors, topics…"
           className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-sm focus:border-neutral-400 focus:outline-none"
           aria-label="Search people"
